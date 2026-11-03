@@ -42,6 +42,10 @@ The SDK turns 429 and 503 into `Error::Busy` and says the request is worth tryin
 | `Contract too large` | Over 1 MiB. | Build with `--release`. Split a contract that really is that big. |
 | `contract refused the call: ...` | The contract returned an error. The rest is its own message. | Read the contract's message. |
 | `init on a token runs only at deploy` | Tokens are initialised by the chain at deploy. | Nothing to do. See [Tokens](09-tokens.md). |
+| `safehouse_buy: RTD balance ... below amount ...` | A Safehouse buy for more RTD than the account holds. | Get RTD at [retium.money](https://retium.money), or lower the amount. |
+| `safehouse_sell: the Safehouse holds ... RTD, below amount ...` | A Safehouse sell for more RTD than the reserve has locked. | Read `GET /api/safehouse` and lower the amount. |
+| `Not enough RTM in the Safehouse`, `Not enough RTD in the Safehouse` | The swap ran at finality and the reserve could not cover it. Nothing moved. | Read `GET /api/safehouse` and send a smaller amount. |
+| `RTD is paused`, `sender's RTD is frozen` | The issuer paused RTD or froze this account. | Contact Retium Money. |
 
 ## Deploys
 

@@ -62,6 +62,7 @@ Every method is `await retium.request({ method, params })`.
 | `retium_call` | `{contractId, method, args, amountAtomic?}` | `{txId}` |
 | `retium_signAuth` | `{nonce, statement?}` | `{message, signature, publicKey, address}` |
 | `retium_apiKey` | `{op, keyHash, label?, tier?}` | `{txId}` |
+| `retium_safehouse` | `{action, amountAtomic}` | `{txId}` |
 
 ### Sending RTM
 
@@ -96,6 +97,17 @@ const { txId } = await retium.request({
 ```
 
 The signature covers the exact argument text. An array is joined as `args.map(String).join(',')`, with no spaces, quotes or JSON. Pass large numbers as strings, because `String(1e21)` is `"1e+21"`. An argument must not contain `,` `(` `)` or `::` (see [Writing contracts](04-writing-contracts.md#arguments)).
+
+### Swapping in the Safehouse
+
+```js
+const { txId } = await retium.request({
+  method: 'retium_safehouse',
+  params: { action: 'buy', amountAtomic: '10000000000000000000' },   // 10 RTD for 10 RTM
+});
+```
+
+`action` is `buy` (RTD in, RTM out) or `sell` (RTM in, RTD out). `amountAtomic` is atomic RTD for a buy and atomic RTM for a sell, both with 18 decimals. The wallet shows the swap and the user picks the coin that pays the fee. The chain settles both legs at one to one or neither, whichever page asked. Poll the `txId` as below and read `exec_error` when `exec_status` is `failed`. The wire format is in the [Wire reference](08-wire-reference.md#writes).
 
 ### Logging in with a wallet
 

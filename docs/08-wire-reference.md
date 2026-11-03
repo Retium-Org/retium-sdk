@@ -44,7 +44,7 @@ address  = "rete" + hex(H) + hex(C)                    72 characters, lowercase
 
 Validate any address you did not derive yourself by recomputing `C`.
 
-`rete_treasury`, `rete_burn` and `rete_safehouse` are ledger accounts, not addresses. They never validate and can never be a sender.
+`rete_treasury`, `rete_burn` and `rete_safehouse` are ledger accounts, not addresses. They never validate and can never be a sender. `rete_safehouse` is the recipient of a Safehouse swap (section 4).
 
 ## 3. What a signature covers
 
@@ -54,9 +54,9 @@ The signed message is `blake3(bincode(payload))`, and the payload has these fiel
 |---|---|---|
 | 1 | `version` | `u8`, currently `6` |
 | 2 | `chain_id` | `u32`, `3` on the public testnet |
-| 3 | `action` | string, `transfer`, `deploy`, `call` or `api_key` |
+| 3 | `action` | string, `transfer`, `deploy`, `call`, `api_key`, `safehouse_buy` or `safehouse_sell` |
 | 4 | `sender` | string, your address |
-| 5 | `recipient` | string, an address, a contract id or `API_KEY_REGISTRY` |
+| 5 | `recipient` | string, an address, a contract id, `API_KEY_REGISTRY` or `rete_safehouse` |
 | 6 | `amount` | `u128`, atomic units |
 | 7 | `nonce` | `u64` |
 | 8 | `sender_balance_claim` | `u128`, your confirmed balance when signing |
@@ -110,6 +110,7 @@ The accounts a transaction may write, **sorted by byte order and de-duplicated**
 | `transfer` | sender, recipient, `rete_treasury` |
 | `deploy` | sender, contract id, `rete_treasury` |
 | `api_key` | sender, `rete_treasury` |
+| `safehouse_buy`, `safehouse_sell` | sender, `rete_safehouse`, `rete_treasury` |
 | `call` | empty, the chain derives it |
 
 A wrong list is refused before the signature is even considered.
@@ -124,7 +125,7 @@ args = ["rete...bob", "10"]      gives blake3("rete...bob,10")
 
 An argument may not contain `,` `(` `)` or `::`, a method name is letters, digits and `_`, and a call must not consist of exactly one empty argument. Check these before signing.
 
-For `api_key`, `blake3` of the payload JSON text, byte for byte as sent. For `transfer` and `deploy`, 32 zero bytes.
+For `api_key`, `blake3` of the payload JSON text, byte for byte as sent. For `transfer`, `deploy`, `safehouse_buy` and `safehouse_sell`, 32 zero bytes.
 
 ## 4. HTTP interface
 
@@ -143,6 +144,7 @@ For `api_key`, `blake3` of the payload JSON text, byte for byte as sent. For `tr
 | `GET /api/vrf/request/{tx_id}` | the random number a transaction asked for: `{status, request_tx, contract, block}` while `pending`, plus `{keeper, index, secret, number, callback_error, seq}` once `done` |
 | `GET /api/vrf/keeper/{id}` | a keeper's random number record, `{keeper, lock, index, epoch, genesis_lock}` |
 | `GET /api/developer/tiers` | the API key price list |
+| `GET /api/safehouse` | the Safehouse books, `{inventory_rtm, released_rtm, burned_rtm, locked_rusd, excess_rusd, backing, ...}`, each figure also in atomic units as `*_atomic` |
 | `GET /api/developer/keys/{address}` | the keys an address registered, by hash |
 
 `balance_rtm` is decimal RTM, `nonce` is the next nonce to sign, and `next_key_hash` is the hex key hash the next transaction must be signed with. `login_key_hash` is the published identity key hash, and `cosign` is `{counter, next_key_hash}` of the co-signing chain, both `null` until published. `finality` is one of `Pending`, `SoftFinal`, `HardFinal`, `Rejected` and `Voided`, and `HardFinal` normally arrives within a second of sending. For a deploy or a call that is `HardFinal`, `exec_status` is `ok`, `failed` (with the reason in `exec_error`) or `pending` while the contract has not run yet.
@@ -215,6 +217,19 @@ A **view** is the same endpoint with `"view": true`, `contract_id`, `method`, `a
 
 The secret is `rk_` followed by 64 hex characters, chosen by you. Only `key_hash`, the hex `blake3` of the secret, goes on chain. `op` is `register` or `label` (with `label`, 1 to 32 characters), `revoke`, or `tier` (with `tier`, `pro` or `enterprise`). A `tier` op signs the tier's `price_atomic` from `/api/developer/tiers` as its `amount`, and every other op signs 0. The recipient in the signed payload is `API_KEY_REGISTRY`.
 
+**`POST /api/safehouse/buy`** and **`POST /api/safehouse/sell`**
+
+The Safehouse swap, RTD for RTM one to one in either direction. A `buy` sends RTD and receives the same amount of RTM. A `sell` sends RTM and receives the same amount of RTD. The signed payload carries `action` `safehouse_buy` or `safehouse_sell`, recipient `rete_safehouse`, an empty `method` and a zero `args_hash`. `amount` is atomic RTD for a buy and atomic RTM for a sell, both with 18 decimals.
+
+```json
+{"address": "rete...", "amount": "10000000000000000000",
+ "nonce": 6, "sender_balance_claim": "...",
+ "declared": ["rete...", "rete_safehouse", "rete_treasury"], "fee_currency": "RTM",
+ "signature": "02...", "public_key": "...", "next_key_hash": "<64 hex>"}
+```
+
+The answer is `{status, tx_id, action, amount, block_id}`. The fee is weight 2. Any wallet or application may send these. The chain fixes the rate and settles both legs in one step, so a leg that fails leaves nothing moved and `exec_error` names the reason. A buy is refused with 400 when the sender's RTD is below `amount`, a sell when the Safehouse holds less RTD than `amount`, and both while RTD is paused or the sender's RTD is frozen. A third action, `safehouse_sweep`, moves reserve excess to the Foundation wallet and is refused from any other sender.
+
 ### Answers and status codes
 
 Success is `200` with a `tx_id`. An accepted transaction has *not* settled yet. Poll `GET /api/transaction/{tx_id}` until `finality` is final, then read `exec_status`.
@@ -236,7 +251,7 @@ A flat fee by weight, charged in RTM at the network's reference price, or in RTD
 | Weight | Fee | Applies to |
 |---|---|---|
 | 1 | $0.01 | transfers and API key ops, and the methods `transfer`, `transfer_from`, `approve`, `allowance`, `balance_of`, `name`, `symbol`, `decimals`, `total_supply` |
-| 2 | $0.05 | the methods `mint` and `burn` |
+| 2 | $0.05 | the methods `mint` and `burn`, and the Safehouse swap |
 | 3 | $0.10 | |
 | 4 | $0.25 | |
 | 5 | $0.50 | deploys, and contracts that declare weight 5 |

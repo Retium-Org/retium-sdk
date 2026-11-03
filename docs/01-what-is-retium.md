@@ -20,7 +20,7 @@ Signatures are ML-DSA-44 (FIPS 204), a post-quantum scheme. A key file is 37 byt
 
 Every transaction is signed with its own key. Key 0 is the seed's own key and gives the address, and key `i` is derived from the seed for the transaction with nonce `i`. Each transaction announces the hash of the next key, and the chain accepts only that key next time, so a key that has signed once is used up. A second derived key, the identity key, signs site logins and never moves money. The SDK does all of this from the one seed, so you only ever handle the seed. See [Transactions](05-transactions.md).
 
-`rete_treasury`, `rete_burn` and `rete_safehouse` look like addresses but are not. They are ledger accounts the chain uses for gas, burns and the reserve, and they can never be a sender.
+`rete_treasury`, `rete_burn` and `rete_safehouse` look like addresses but are not. They are ledger accounts the chain uses for gas, burns and the reserve, and they can never be a sender. `rete_safehouse` is the recipient of a Safehouse swap, which any wallet or application can send.
 
 ## Money
 
